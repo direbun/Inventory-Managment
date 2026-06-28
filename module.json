@@ -1,7 +1,7 @@
 {
   "id": "inventory-managment-system-base",
   "title": "Inventory Management System - Base",
-  "version": "1.1.0",
+  "version": "1.1.1",
   "authors": [
     {
       "name": "Direbun",
@@ -25,7 +25,7 @@
   "description": "A system-agnostic, tabbed group inventory with shaped grids, layered background art, GM loot prep, item footprints, rotation, and player repositioning.",
   "url": "https://github.com/direbun/Inventory-Managment",
   "manifest": "https://raw.githubusercontent.com/direbun/Inventory-Managment/main/module.json",
-  "download": "https://github.com/direbun/Inventory-Managment/releases/download/v1.1.0/inventory-managment-system-base.zip",
+  "download": "https://github.com/direbun/Inventory-Managment/releases/download/v1.1.1/inventory-managment-system-base.zip",
   "license": "LICENSE",
   "readme": "README.md",
   "bugs": "https://github.com/direbun/Inventory-Managment/issues",

@@ -63,6 +63,8 @@ Use **+** in the inventory list to create additional inventories. Loot catalog i
 ### Inventory controls
 
 - Drag an item to reposition it.
+- Drag an unlocked item onto another inventory tab to send it there. The item is automatically placed in the first space where it fits.
+- Alternatively, right-click an item and choose **Send to** followed by the destination inventory.
 - Press `R` while hovering or dragging to rotate a rotatable item.
 - Right-click an item to remove it.
 - GMs can press the configured lock key while hovering an item to lock or unlock it.

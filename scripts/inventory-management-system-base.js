@@ -550,6 +550,7 @@ function reduceInventory(action, payload) {
 
   if (action === "createInventory") return reduceCreateInventory(state, payload);
   if (action === "deleteInventory") return reduceDeleteInventory(state, payload);
+  if (action === "transferItem") return reduceTransferItem(state, payload);
 
   const inventoryId = String(payload.inventoryId || state.inventories[0].id);
   const inventory = state.inventories.find((candidate) => candidate.id === inventoryId);
@@ -634,6 +635,74 @@ function reduceDeleteInventory(state, payload) {
     inventoryId,
     state: {
       inventories: state.inventories.filter((inventory) => inventory.id !== inventoryId)
+    }
+  };
+}
+
+function reduceTransferItem(state, payload) {
+  const sourceInventoryId = String(payload.inventoryId || "");
+  const targetInventoryId = String(payload.targetInventoryId || "");
+  const sourceInventory = state.inventories.find((inventory) => inventory.id === sourceInventoryId);
+  const targetInventory = state.inventories.find((inventory) => inventory.id === targetInventoryId);
+
+  if (!sourceInventory) return { ok: false, message: "That source inventory no longer exists." };
+  if (!targetInventory) return { ok: false, message: "That destination inventory no longer exists." };
+  if (sourceInventory.id === targetInventory.id) {
+    return { ok: false, message: "That item is already in this inventory." };
+  }
+
+  const item = sourceInventory.items.find((candidate) => candidate.id === payload.id);
+  if (!item) return { ok: false, message: "That inventory item no longer exists." };
+  if (item.locked) return { ok: false, message: `${item.name} is locked in place.` };
+  if (targetInventory.items.some((candidate) => candidate.id === item.id)) {
+    return { ok: false, message: `${item.name} conflicts with an item in ${targetInventory.name}.` };
+  }
+
+  const rotations = [item.rotation];
+  if (item.rotatable !== false) {
+    for (let offset = 1; offset < 4; offset += 1) {
+      rotations.push(normalizeRotation(item.rotation + offset));
+    }
+  }
+
+  let transferredItem = null;
+  for (const rotation of rotations) {
+    const candidate = { ...item, x: 0, y: 0, rotation };
+    const openSpace = firstOpenSpace(candidate, targetInventory);
+    if (!openSpace) continue;
+
+    transferredItem = { ...candidate, ...openSpace };
+    break;
+  }
+
+  if (!transferredItem) {
+    return { ok: false, message: `${item.name} does not fit in ${targetInventory.name}.` };
+  }
+
+  return {
+    ok: true,
+    inventoryId: sourceInventory.id,
+    targetInventoryId: targetInventory.id,
+    targetInventoryName: targetInventory.name,
+    transferredItem,
+    state: {
+      inventories: state.inventories.map((inventory) => {
+        if (inventory.id === sourceInventory.id) {
+          return {
+            ...inventory,
+            items: inventory.items.filter((candidate) => candidate.id !== item.id)
+          };
+        }
+
+        if (inventory.id === targetInventory.id) {
+          return {
+            ...inventory,
+            items: [...inventory.items, transferredItem]
+          };
+        }
+
+        return inventory;
+      })
     }
   };
 }
@@ -788,7 +857,7 @@ function reduceRemoveItem(state, payload) {
 }
 
 async function requestInventoryAction(action, payload = {}) {
-  const playerActions = new Set(["moveItem", "rotateItem", "removeItem"]);
+  const playerActions = new Set(["moveItem", "rotateItem", "removeItem", "transferItem"]);
 
   if (!game.user.isGM && !playerActions.has(action)) {
     ui.notifications.warn("Only the GM can change group inventory setup.");
@@ -811,6 +880,9 @@ async function requestInventoryAction(action, payload = {}) {
         getInventory(preview.inventoryId).name
       );
     }
+    if (action === "transferItem") {
+      ui.notifications.info(`${preview.transferredItem.name} sent to ${preview.targetInventoryName}.`);
+    }
     return true;
   }
 
@@ -819,13 +891,16 @@ async function requestInventoryAction(action, payload = {}) {
     payload,
     userId: game.user.id
   });
+  if (action === "transferItem") {
+    ui.notifications.info(`${preview.transferredItem.name} sent to ${preview.targetInventoryName}.`);
+  }
   return true;
 }
 
 async function handleSocketMessage(message) {
   if (!game.user.isGM) return;
 
-  const playerActions = new Set(["moveItem", "rotateItem", "removeItem"]);
+  const playerActions = new Set(["moveItem", "rotateItem", "removeItem", "transferItem"]);
   if (!playerActions.has(message?.action)) return;
 
   const result = reduceInventory(message.action, message.payload ?? {});
@@ -1032,7 +1107,7 @@ class GroupInventoryApplication extends ApplicationV2 {
       <header class="imsb-toolbar">
         <div>
           <h2>Group Inventory</h2>
-          <p>${state.name}: ${state.columns} x ${state.rows} grid, ${state.items.length} item${state.items.length === 1 ? "" : "s"}</p>
+          <p>${state.name}: ${state.columns} x ${state.rows} grid, ${state.items.length} item${state.items.length === 1 ? "" : "s"}.${inventories.length > 1 ? " Drag an item onto another tab to send it." : ""}</p>
         </div>
         <div class="imsb-toolbar-actions"></div>
       </header>
@@ -1043,6 +1118,7 @@ class GroupInventoryApplication extends ApplicationV2 {
             data-action="switch-inventory"
             data-inventory-id="${inventory.id}"
             class="${inventory.id === state.id ? "is-active" : ""}"
+            title="${inventory.id === state.id ? `Viewing ${inventory.name}` : `Switch to ${inventory.name}, or drop an item here to send it`}"
           >
             ${inventory.name}
           </button>
@@ -1342,16 +1418,46 @@ class GroupInventoryApplication extends ApplicationV2 {
 
     this.#hideContextMenu();
 
+    const targetInventories = getInventories()
+      .filter((inventory) => inventory.id !== this.#activeInventoryId);
+    const transferButtons = targetInventories.map((inventory) => html`
+      <button
+        type="button"
+        data-action="transfer-item"
+        data-target-inventory-id="${inventory.id}"
+        title="Send ${item.name} to ${inventory.name}"
+      >
+        <i class="fa-solid fa-arrow-right-arrow-left"></i>
+        Send to ${inventory.name}
+      </button>
+    `).join("");
     const menu = document.createElement("div");
     menu.className = "imsb-context-menu";
     menu.style.left = `${event.clientX}px`;
     menu.style.top = `${event.clientY}px`;
     menu.innerHTML = html`
+      ${targetInventories.length ? rawHtml(`
+        <p class="imsb-context-menu-heading">Send item</p>
+        ${transferButtons}
+        <hr>
+      `) : ""}
       <button type="button" data-action="remove-item">
         <i class="fa-solid fa-trash"></i>
         Remove ${item.name}
       </button>
     `;
+
+    menu.querySelectorAll("[data-action='transfer-item']").forEach((button) => {
+      button.addEventListener("click", async (clickEvent) => {
+        clickEvent.preventDefault();
+        this.#hideContextMenu();
+        await requestInventoryAction("transferItem", {
+          inventoryId: this.#activeInventoryId,
+          targetInventoryId: button.dataset.targetInventoryId,
+          id: item.id
+        });
+      });
+    });
 
     menu.querySelector("[data-action='remove-item']").addEventListener("click", async (clickEvent) => {
       clickEvent.preventDefault();
@@ -1363,6 +1469,9 @@ class GroupInventoryApplication extends ApplicationV2 {
     });
 
     document.body.append(menu);
+    const menuRect = menu.getBoundingClientRect();
+    menu.style.left = `${Math.max(8, Math.min(event.clientX, window.innerWidth - menuRect.width - 8))}px`;
+    menu.style.top = `${Math.max(8, Math.min(event.clientY, window.innerHeight - menuRect.height - 8))}px`;
     this.#contextMenu = menu;
   }
 
@@ -1437,6 +1546,7 @@ class GroupInventoryApplication extends ApplicationV2 {
     }
 
     const board = itemElement.closest(".imsb-board");
+    const shell = board.closest(".imsb-shell");
     const cell = board.querySelector(".imsb-cell");
     const boardRect = board.getBoundingClientRect();
     const cellRect = cell.getBoundingClientRect();
@@ -1448,16 +1558,42 @@ class GroupInventoryApplication extends ApplicationV2 {
       x: item.x,
       y: item.y,
       rotation: item.rotation,
-      valid: true
+      valid: true,
+      targetInventoryId: null
     };
     let lastClientX = event.clientX;
     let lastClientY = event.clientY;
     let renderedRotation = drag.rotation;
+    let transferTarget = null;
 
     itemElement.classList.add("is-dragging");
     itemElement.setPointerCapture(event.pointerId);
 
+    const updateTransferTarget = (clientX, clientY) => {
+      const candidate = document.elementFromPoint(clientX, clientY)
+        ?.closest?.("[data-action='switch-inventory']");
+      const nextTarget = candidate
+        && shell.contains(candidate)
+        && candidate.dataset.inventoryId !== this.#activeInventoryId
+        ? candidate
+        : null;
+
+      if (transferTarget !== nextTarget) {
+        transferTarget?.classList.remove("is-transfer-target");
+        nextTarget?.classList.add("is-transfer-target");
+        transferTarget = nextTarget;
+      }
+
+      drag.targetInventoryId = nextTarget?.dataset.inventoryId ?? null;
+      return Boolean(nextTarget);
+    };
+
     const updatePreview = (clientX, clientY) => {
+      if (updateTransferTarget(clientX, clientY)) {
+        itemElement.classList.remove("is-invalid");
+        return;
+      }
+
       const size = footprint(item, drag.rotation);
       const maxX = state.columns - size.width;
       const maxY = state.rows - size.height;
@@ -1495,6 +1631,16 @@ class GroupInventoryApplication extends ApplicationV2 {
       window.removeEventListener("pointermove", onPointerMove);
       window.removeEventListener("pointerup", finish);
       window.removeEventListener("keydown", onKeyDown);
+      transferTarget?.classList.remove("is-transfer-target");
+
+      if (drag.targetInventoryId) {
+        await requestInventoryAction("transferItem", {
+          inventoryId: this.#activeInventoryId,
+          targetInventoryId: drag.targetInventoryId,
+          id: item.id
+        });
+        return;
+      }
 
       if (!drag.valid) {
         ui.notifications.warn(`${item.name} cannot be placed there.`);

@@ -285,6 +285,13 @@
   color: var(--imsb-accent);
 }
 
+.imsb-tabs button.is-transfer-target {
+  background: rgba(215, 176, 107, 0.2);
+  border-color: var(--imsb-accent);
+  box-shadow: inset 0 0 0 1px var(--imsb-accent), 0 0 10px rgba(215, 176, 107, 0.38);
+  color: var(--imsb-accent);
+}
+
 .imsb-inventory-tab-row {
   align-items: center;
   display: flex;
@@ -597,9 +604,25 @@
   border-radius: 6px;
   box-shadow: 0 8px 24px rgba(0, 0, 0, 0.45);
   min-width: 170px;
+  max-height: calc(100vh - 16px);
+  overflow-y: auto;
   padding: 4px;
   position: fixed;
   z-index: 100000;
+}
+
+.imsb-context-menu-heading {
+  color: var(--imsb-text-muted, rgba(255, 255, 255, 0.66));
+  font-size: 0.82em;
+  font-weight: 700;
+  margin: 3px 7px 5px;
+  text-transform: uppercase;
+}
+
+.imsb-context-menu hr {
+  border: 0;
+  border-top: 1px solid var(--imsb-border, rgba(255, 255, 255, 0.16));
+  margin: 4px;
 }
 
 .imsb-context-menu button {

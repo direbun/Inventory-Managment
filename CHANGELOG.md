@@ -2,6 +2,14 @@
 
 All notable changes to this project are documented here.
 
+## Unreleased
+
+### Added
+
+- Players and GMs can transfer unlocked items between inventory tabs by dragging an item onto a destination tab.
+- Item context menus provide explicit **Send to** actions for every other inventory.
+- Transferred items are automatically placed and rotated when necessary to find an available space.
+
 ## 1.1.0 - 2026-06-24
 
 ### Added
